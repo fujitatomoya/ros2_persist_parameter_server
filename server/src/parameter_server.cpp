@@ -181,7 +181,7 @@ ParameterServer::ParameterServer(
 #if RCLCPP_VERSION_MAJOR < 17
         // For ROS Humble (rclcpp 16.x) compatibility, handle save-on-update in on-set callback
         // Post-set callbacks were added in Iron (rclcpp 17.x) and later
-        if(must_save_on_update_) {
+        if(must_save_on_update_ && !loading_) {
           this->StoreYamlFile();
         }
 #endif
@@ -213,7 +213,8 @@ ParameterServer::ParameterServer(
       }
 
       if (CheckPersistentParam(parameters)) {
-        if(must_save_on_update_) {
+        // While loading, the declared value is not stored yet and the file already holds it
+        if(must_save_on_update_ && !loading_) {
           this->StoreYamlFile();
         }
       }
@@ -514,60 +515,69 @@ void ParameterServer::LoadYamlFile()
   rclcpp::ParameterMap initial_map = rclcpp::parameter_map_from(yaml_params);
   rcl_yaml_node_struct_fini(yaml_params);
 
-  for (auto iter = initial_map.begin(); initial_map.end() != iter; iter++) {
-    if (iter->first == "/**" || iter->first == node_base->get_fully_qualified_name()) {
-      // set (add, update) parameter with custom yaml file
-      for (auto & param : iter->second) {
-        std::string name = param.get_name();
-        rclcpp::ParameterValue value = rclcpp::ParameterValue(param.get_value_message());
+  // Skip save-on-update while loading, reset even if declaring a parameter throws
+  loading_ = true;
+  try {
+    for (auto iter = initial_map.begin(); initial_map.end() != iter; iter++) {
+      if (iter->first == "/**" || iter->first == node_base->get_fully_qualified_name()) {
+        // set (add, update) parameter with custom yaml file
+        for (auto & param : iter->second) {
+          std::string name = param.get_name();
+          rclcpp::ParameterValue value = rclcpp::ParameterValue(param.get_value_message());
 
-        bool has_parameter_flag = node_parameters->has_parameter(name);
-        bool undeclare_exist_override = false;
+          bool has_parameter_flag = node_parameters->has_parameter(name);
+          bool undeclare_exist_override = false;
 
-        if (!has_parameter_flag) {
-          // declare parameter
-          RCLCPP_DEBUG(this->get_logger(), "declare %s %s", name.c_str(), to_string(value).c_str());
-          // Always declare as dynamically typed in rclcpp. The typing policy is enforced
-          // by the server itself (see checkValidParams) based on allow_dynamic_typing,
-          // so that it can be reconfigured at runtime for already declared parameters.
-          rcl_interfaces::msg::ParameterDescriptor descriptor;
-          descriptor.dynamic_typing = true;
-          node_parameters->declare_parameter(name, value, descriptor);
+          if (!has_parameter_flag) {
+            // declare parameter
+            RCLCPP_DEBUG(
+              this->get_logger(), "declare %s %s", name.c_str(), to_string(value).c_str());
+            // Always declare as dynamically typed in rclcpp. The typing policy is enforced
+            // by the server itself (see checkValidParams) based on allow_dynamic_typing,
+            // so that it can be reconfigured at runtime for already declared parameters.
+            rcl_interfaces::msg::ParameterDescriptor descriptor;
+            descriptor.dynamic_typing = true;
+            node_parameters->declare_parameter(name, value, descriptor);
 
-          // 1. if automatically_declare_parameters_from_overrides is false,
-          // parameter from __params: not declared but saved in overrides list,
-          // to check "has_parameter" return false and
-          // to call "declare_parameter" will use value of overrides list to replace passed value.
-          // 2. custom yaml file need to override whatever
-          // the automatically_declare_parameters_from_overrides is,
-          // continue to check if name exist in overrides, if yes, set_parameters later
-          const std::map<std::string,
-            rclcpp::ParameterValue> & om = node_parameters->get_parameter_overrides();
-          if (om.find(name) != om.end()) {
-            undeclare_exist_override = true;
+            // 1. if automatically_declare_parameters_from_overrides is false,
+            // parameter from __params: not declared but saved in overrides list,
+            // to check "has_parameter" return false and
+            // to call "declare_parameter" will use value of overrides list to replace passed value.
+            // 2. custom yaml file need to override whatever
+            // the automatically_declare_parameters_from_overrides is,
+            // continue to check if name exist in overrides, if yes, set_parameters later
+            const std::map<std::string,
+              rclcpp::ParameterValue> & om = node_parameters->get_parameter_overrides();
+            if (om.find(name) != om.end()) {
+              undeclare_exist_override = true;
+            }
           }
-        }
 
-        if (has_parameter_flag || undeclare_exist_override) {
-          RCLCPP_DEBUG(this->get_logger(),
-            "set %s %s (has_parameter_flag:%d, undeclare_exist_override:%d",
-            name.c_str(), to_string(value).c_str(),
-            has_parameter_flag, undeclare_exist_override);
+          if (has_parameter_flag || undeclare_exist_override) {
+            RCLCPP_DEBUG(this->get_logger(),
+              "set %s %s (has_parameter_flag:%d, undeclare_exist_override:%d",
+              name.c_str(), to_string(value).c_str(),
+              has_parameter_flag, undeclare_exist_override);
 
-          auto set_parameters_results = node_parameters->set_parameters({
-            rclcpp::Parameter(name, value)
-          });
-          for (auto & result : set_parameters_results) {
-            if (!result.successful) {
-              RCLCPP_WARN(
-                get_logger(),
-                "Failed to set parameter: %s", result.reason.c_str());
+            auto set_parameters_results = node_parameters->set_parameters({
+              rclcpp::Parameter(name, value)
+            });
+            for (auto & result : set_parameters_results) {
+              if (!result.successful) {
+                RCLCPP_WARN(
+                  get_logger(),
+                  "Failed to set parameter: %s", result.reason.c_str());
+              }
             }
           }
         }
       }
     }
+  } catch (...) {
+    loading_ = false;
+    throw;
   }
+  loading_ = false;
 }
 
 template<typename T, typename Iter>

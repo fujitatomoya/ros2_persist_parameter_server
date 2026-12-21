@@ -410,6 +410,25 @@ TEST_F(ParameterServerTest, save_on_update_stores_immediately)
   EXPECT_EQ(ros_parameters["persistent"]["auto_saved_int"].as<int64_t>(), 42);
 }
 
+TEST_F(ParameterServerTest, save_on_update_keeps_loaded_values_in_file)
+{
+  // a single persistent parameter: it is the last one declared while loading the file.
+  write_file(
+    yaml_file_,
+    "/**:\n"
+    "    ros__parameters:\n"
+    "        persistent:\n"
+    "            loaded_string: 'Loaded'\n");
+  ASSERT_NO_FATAL_FAILURE(start_server(false, 0, true));
+  expect_value<std::string>("persistent.loaded_string", "Loaded");
+
+  // loading the file must not rewrite it without the loaded values, the file is
+  // checked while the server runs since its destructor stores the file again.
+  YAML::Node ros_parameters = YAML::LoadFile(yaml_file_)["/**"]["ros__parameters"];
+  ASSERT_TRUE(ros_parameters["persistent"]["loaded_string"]) << "loaded value erased from file";
+  EXPECT_EQ(ros_parameters["persistent"]["loaded_string"].as<std::string>(), "Loaded");
+}
+
 TEST_F(ParameterServerTest, save_on_update_can_be_changed_dynamically)
 {
   ASSERT_NO_FATAL_FAILURE(start_server(false, 0, false));

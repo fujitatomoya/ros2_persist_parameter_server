@@ -95,6 +95,9 @@ private:
   // Check flag to store file
   std::atomic_bool param_update_;
 
+  // True while LoadYamlFile() declares parameters, to skip save-on-update
+  std::atomic_bool loading_{false};
+
   // yaml file to load/store
   std::string persistent_yaml_file_;
 
