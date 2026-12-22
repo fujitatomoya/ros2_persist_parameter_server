@@ -429,6 +429,38 @@ TEST_F(ParameterServerTest, save_on_update_keeps_loaded_values_in_file)
   EXPECT_EQ(ros_parameters["persistent"]["loaded_string"].as<std::string>(), "Loaded");
 }
 
+TEST_F(ParameterServerTest, save_on_update_keeps_reloaded_values_in_file)
+{
+  ASSERT_NO_FATAL_FAILURE(start_server(false, 0, true));
+
+  // a persistent parameter added to the file while the server runs is new to the node.
+  write_file(
+    yaml_file_,
+    "/**:\n"
+    "    ros__parameters:\n"
+    "        persistent:\n"
+    "            reloaded_string: 'Reloaded'\n");
+  ASSERT_TRUE(client_->reload_params());
+  expect_value<std::string>("persistent.reloaded_string", "Reloaded");
+
+  // reloading the file must not rewrite it without the reloaded values.
+  YAML::Node ros_parameters = YAML::LoadFile(yaml_file_)["/**"]["ros__parameters"];
+  ASSERT_TRUE(ros_parameters["persistent"]["reloaded_string"]) << "reloaded value erased from file";
+  EXPECT_EQ(ros_parameters["persistent"]["reloaded_string"].as<std::string>(), "Reloaded");
+}
+
+TEST_F(ParameterServerTest, save_on_update_works_after_failed_reload)
+{
+  ASSERT_NO_FATAL_FAILURE(start_server(false, 0, true));
+
+  // a failed reload must not leave save-on-update disabled.
+  write_file(yaml_file_, "first:\n    a: 1\nsecond:\n    b: 2\n");
+  EXPECT_FALSE(client_->reload_params());
+  write_file(yaml_file_, kDefaultYaml);
+  change_and_check<std::string>("persistent.after_failed_reload", "Saved");
+  ASSERT_NO_FATAL_FAILURE(wait_for_stored_value<std::string>("after_failed_reload", "Saved"));
+}
+
 TEST_F(ParameterServerTest, save_on_update_can_be_changed_dynamically)
 {
   ASSERT_NO_FATAL_FAILURE(start_server(false, 0, false));
