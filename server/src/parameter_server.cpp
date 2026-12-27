@@ -181,7 +181,7 @@ ParameterServer::ParameterServer(
 #if RCLCPP_VERSION_MAJOR < 17
         // For ROS Humble (rclcpp 16.x) compatibility, handle save-on-update in on-set callback
         // Post-set callbacks were added in Iron (rclcpp 17.x) and later
-        if(must_save_on_update_) {
+        if(must_save_on_update_ && !yaml_loading_) {
           this->StoreYamlFile();
         }
 #endif
@@ -213,7 +213,8 @@ ParameterServer::ParameterServer(
       }
 
       if (CheckPersistentParam(parameters)) {
-        if(must_save_on_update_) {
+        // While loading, the declared value is not stored yet and the file already holds it
+        if(must_save_on_update_ && !yaml_loading_) {
           this->StoreYamlFile();
         }
       }
@@ -244,10 +245,13 @@ ParameterServer::ParameterServer(
       ) {
         RCLCPP_INFO(this->get_logger(), "Parameter reload manually requested");
         try {
+          yaml_loading_ = true;
           this->LoadYamlFile();
+          yaml_loading_ = false;
           res->success = true;
           res->message = "Parameters reloaded";
         } catch(const std::exception & ex) {
+          yaml_loading_ = false;
           std::ostringstream ss;
           ss << "Parameters could not be reloaded. Error: " << ex.what();
           res->success = false;
@@ -255,7 +259,9 @@ ParameterServer::ParameterServer(
         }
   });
 
+  yaml_loading_ = true;
   LoadYamlFile();
+  yaml_loading_ = false;
 }
 
 ParameterServer::~ParameterServer()
