@@ -202,6 +202,17 @@ ParameterServer::ParameterServer(
         if (!param_update_) {
           param_update_ = true;
         }
+<<<<<<< HEAD
+=======
+
+#if RCLCPP_VERSION_MAJOR < 17
+        // For ROS Humble (rclcpp 16.x) compatibility, handle save-on-update in on-set callback
+        // Post-set callbacks were added in Iron (rclcpp 17.x) and later
+        if(must_save_on_update_ && !yaml_loading_) {
+          this->StoreYamlFile();
+        }
+#endif
+>>>>>>> 37e57fd (Fix loss of parameter in file when using save_on_update (#171))
       }
 
       return result;
@@ -230,7 +241,12 @@ ParameterServer::ParameterServer(
       }
 
       if (CheckPersistentParam(parameters)) {
+<<<<<<< HEAD
         if (must_save_on_update_) {
+=======
+        // While loading, the declared value is not stored yet and the file already holds it
+        if(must_save_on_update_ && !yaml_loading_) {
+>>>>>>> 37e57fd (Fix loss of parameter in file when using save_on_update (#171))
           this->StoreYamlFile();
         }
       }
@@ -256,6 +272,7 @@ ParameterServer::ParameterServer(
       }
     });
 
+<<<<<<< HEAD
   reload_trigger_ = this->create_service<std_srvs::srv::Trigger>(
     "~/reload_params",
     [this]([[maybe_unused]] const std_srvs::srv::Trigger::Request::SharedPtr & req,
@@ -273,8 +290,31 @@ ParameterServer::ParameterServer(
         res->message = ss.str();
       }
     });
+=======
+  reload_trigger_ = this->create_service<std_srvs::srv::Trigger>("~/reload_params",
+      [this]([[maybe_unused]] const std_srvs::srv::Trigger::Request::SharedPtr & req,
+      [[maybe_unused]] const std_srvs::srv::Trigger::Response::SharedPtr & res
+      ) {
+        RCLCPP_INFO(this->get_logger(), "Parameter reload manually requested");
+        try {
+          yaml_loading_ = true;
+          this->LoadYamlFile();
+          yaml_loading_ = false;
+          res->success = true;
+          res->message = "Parameters reloaded";
+        } catch(const std::exception & ex) {
+          yaml_loading_ = false;
+          std::ostringstream ss;
+          ss << "Parameters could not be reloaded. Error: " << ex.what();
+          res->success = false;
+          res->message = ss.str();
+        }
+  });
+>>>>>>> 37e57fd (Fix loss of parameter in file when using save_on_update (#171))
 
+  yaml_loading_ = true;
   LoadYamlFile();
+  yaml_loading_ = false;
 }
 
 ParameterServer::~ParameterServer()
